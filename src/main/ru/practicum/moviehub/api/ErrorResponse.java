@@ -8,6 +8,7 @@ public class ErrorResponse {
 
     public ErrorResponse(String error) {
         this.error = error;
+        this.details = null;
     }
 
     public ErrorResponse(String error, List<String> details) {

@@ -1,38 +1,43 @@
 package ru.practicum.moviehub.store;
 
 import ru.practicum.moviehub.model.Movie;
-
 import java.util.*;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Collectors;
 
 public class MoviesStore {
-
     private final Map<Integer, Movie> movies = new HashMap<>();
-    private final AtomicInteger idGenerator = new AtomicInteger(1);
+    private int nextId = 1;
 
-    public List<Movie> getAll() {
-        return new ArrayList<>(movies.values());
-    }
-
-    public List<Movie> getByYear(int year) {
-        return movies.values().stream()
-                .filter(m -> m.getYear() == year)
-                .collect(Collectors.toList());
-    }
-
-    public Movie add(Movie movie) {
-        int id = idGenerator.getAndIncrement();
-        movie.setId(id);
-        movies.put(id, movie);
+    public Movie addMovie(String title, int year) {
+        Movie movie = new Movie(nextId, title, year);
+        movies.put(nextId, movie);
+        nextId++;
         return movie;
     }
 
-    public Optional<Movie> get(int id) {
-        return Optional.ofNullable(movies.get(id));
+    public Movie getMovieById(int id) {
+        return movies.get(id);
     }
 
-    public boolean delete(int id) {
+    public List<Movie> getAllMovies() {
+        return new ArrayList<>(movies.values());
+    }
+
+    public List<Movie> getMoviesByYear(int year) {
+        List<Movie> result = new ArrayList<>();
+        for (Movie movie : movies.values()) {
+            if (movie.getYear() == year) {
+                result.add(movie);
+            }
+        }
+        return result;
+    }
+
+    public boolean deleteMovie(int id) {
         return movies.remove(id) != null;
+    }
+
+    public void clear() {
+        movies.clear();
+        nextId = 1;
     }
 }
