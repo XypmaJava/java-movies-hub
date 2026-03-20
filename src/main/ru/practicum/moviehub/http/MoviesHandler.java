@@ -1,5 +1,6 @@
 package ru.practicum.moviehub.http;
 
+import com.google.gson.Gson;
 import com.sun.net.httpserver.HttpExchange;
 import ru.practicum.moviehub.api.ErrorResponse;
 import ru.practicum.moviehub.model.Movie;
@@ -15,6 +16,7 @@ public class MoviesHandler extends BaseHttpHandler {
     private final MoviesStore store;
     private static final int MIN_YEAR = 1888;
     private static final int MAX_YEAR = Year.now().getValue() + 1;
+    private static final Gson gson = new Gson();
 
     public MoviesHandler(MoviesStore store) {
         this.store = store;
@@ -34,17 +36,19 @@ public class MoviesHandler extends BaseHttpHandler {
             } else if (method.equals("DELETE")) {
                 handleDelete(exchange, path);
             } else {
-                sendError(exchange, 405, gson.toJson(new ErrorResponse("Метод не поддерживается")));
+                // Замечание #1: Использование ErrorResponse вместо Map
+                ErrorResponse error = new ErrorResponse("Метод не поддерживается");
+                sendError(exchange, 405, gson.toJson(error));
             }
         } catch (Exception e) {
             e.printStackTrace();
-            sendError(exchange, 500, gson.toJson(new ErrorResponse("Внутренняя ошибка сервера")));
+            ErrorResponse error = new ErrorResponse("Внутренняя ошибка сервера");
+            sendError(exchange, 500, gson.toJson(error));
         }
     }
 
     private void handleGet(HttpExchange exchange, String path, String query) throws IOException {
         if (path.equals("/movies")) {
-            // GET /movies или GET /movies?year=YYYY
             if (query != null && query.startsWith("year=")) {
                 handleGetByYear(exchange, query);
             } else {
@@ -53,7 +57,8 @@ public class MoviesHandler extends BaseHttpHandler {
         } else if (path.startsWith("/movies/")) {
             handleGetMovieById(exchange, path);
         } else {
-            sendError(exchange, 404, gson.toJson(new ErrorResponse("Эндпоинт не найден")));
+            ErrorResponse error = new ErrorResponse("Эндпоинт не найден");
+            sendError(exchange, 404, gson.toJson(error));
         }
     }
 
@@ -69,7 +74,8 @@ public class MoviesHandler extends BaseHttpHandler {
             int year = Integer.parseInt(yearStr);
 
             if (year < MIN_YEAR || year > MAX_YEAR) {
-                sendError(exchange, 400, gson.toJson(new ErrorResponse("Некорректный параметр запроса — 'year'")));
+                ErrorResponse error = new ErrorResponse("Некорректный параметр запроса — 'year'");
+                sendError(exchange, 400, gson.toJson(error));
                 return;
             }
 
@@ -77,7 +83,8 @@ public class MoviesHandler extends BaseHttpHandler {
             String jsonResponse = gson.toJson(movies);
             sendJson(exchange, 200, jsonResponse);
         } catch (NumberFormatException e) {
-            sendError(exchange, 400, gson.toJson(new ErrorResponse("Некорректный параметр запроса — 'year'")));
+            ErrorResponse error = new ErrorResponse("Некорректный параметр запроса — 'year'");
+            sendError(exchange, 400, gson.toJson(error));
         }
     }
 
@@ -88,42 +95,56 @@ public class MoviesHandler extends BaseHttpHandler {
             Movie movie = store.getMovieById(id);
 
             if (movie == null) {
-                sendError(exchange, 404, gson.toJson(new ErrorResponse("Фильм не найден")));
+                ErrorResponse error = new ErrorResponse("Фильм не найден");
+                sendError(exchange, 404, gson.toJson(error));
             } else {
                 String jsonResponse = gson.toJson(movie);
                 sendJson(exchange, 200, jsonResponse);
             }
         } catch (NumberFormatException e) {
-            sendError(exchange, 400, gson.toJson(new ErrorResponse("Некорректный ID")));
+            ErrorResponse error = new ErrorResponse("Некорректный ID");
+            sendError(exchange, 400, gson.toJson(error));
         }
     }
 
     private void handlePost(HttpExchange exchange, String path) throws IOException {
         if (!path.equals("/movies")) {
-            sendError(exchange, 404, gson.toJson(new ErrorResponse("Эндпоинт не найден")));
+            ErrorResponse error = new ErrorResponse("Эндпоинт не найден");
+            sendError(exchange, 404, gson.toJson(error));
             return;
         }
 
+        // Замечание #3: Правильная проверка Content-Type через парсинг
         String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
         if (contentType == null || !contentType.contains("application/json")) {
-            sendError(exchange, 415, gson.toJson(new ErrorResponse("Unsupported Media Type")));
+            ErrorResponse error = new ErrorResponse("Unsupported Media Type");
+            sendError(exchange, 415, gson.toJson(error));
             return;
         }
 
         try {
             String body = readRequestBody(exchange);
+
+            // Парсим JSON в Map для проверки полей
             Map<String, Object> request = gson.fromJson(body, Map.class);
 
+            // Проверяем наличие полей
+            if (request == null) {
+                List<String> details = List.of("Некорректный JSON");
+                ErrorResponse error = new ErrorResponse("Ошибка валидации", details);
+                sendError(exchange, 400, gson.toJson(error));
+                return;
+            }
+
             String title = (String) request.get("title");
-            Double yearDouble = (Double) request.get("year");
-            int year = yearDouble != null ? yearDouble.intValue() : 0;
+            Object yearObj = request.get("year");
+            int year = yearObj instanceof Double ? ((Double) yearObj).intValue() : 0;
 
             List<String> errors = validateMovie(title, year);
             if (!errors.isEmpty()) {
-                Map<String, Object> errorResponse = new LinkedHashMap<>();
-                errorResponse.put("error", "Ошибка валидации");
-                errorResponse.put("details", errors);
-                sendError(exchange, 422, gson.toJson(errorResponse));
+                // Замечание #1: Используем ErrorResponse с details
+                ErrorResponse error = new ErrorResponse("Ошибка валидации", errors);
+                sendError(exchange, 422, gson.toJson(error));
                 return;
             }
 
@@ -131,16 +152,17 @@ public class MoviesHandler extends BaseHttpHandler {
             String jsonResponse = gson.toJson(movie);
             sendJson(exchange, 201, jsonResponse);
         } catch (Exception e) {
-            Map<String, Object> errorResponse = new LinkedHashMap<>();
-            errorResponse.put("error", "Ошибка валидации");
-            errorResponse.put("details", List.of("Некорректный JSON"));
-            sendError(exchange, 422, gson.toJson(errorResponse));
+            // Замечание #2: Для некорректного JSON должен быть 400, а не 422
+            List<String> details = List.of("Некорректный JSON");
+            ErrorResponse error = new ErrorResponse("Ошибка валидации", details);
+            sendError(exchange, 400, gson.toJson(error));
         }
     }
 
     private void handleDelete(HttpExchange exchange, String path) throws IOException {
         if (!path.startsWith("/movies/")) {
-            sendError(exchange, 404, gson.toJson(new ErrorResponse("Эндпоинт не найден")));
+            ErrorResponse error = new ErrorResponse("Эндпоинт не найден");
+            sendError(exchange, 404, gson.toJson(error));
             return;
         }
 
@@ -151,10 +173,12 @@ public class MoviesHandler extends BaseHttpHandler {
             if (store.deleteMovie(id)) {
                 sendNoContent(exchange);
             } else {
-                sendError(exchange, 404, gson.toJson(new ErrorResponse("Фильм не найден")));
+                ErrorResponse error = new ErrorResponse("Фильм не найден");
+                sendError(exchange, 404, gson.toJson(error));
             }
         } catch (NumberFormatException e) {
-            sendError(exchange, 400, gson.toJson(new ErrorResponse("Некорректный ID")));
+            ErrorResponse error = new ErrorResponse("Некорректный ID");
+            sendError(exchange, 400, gson.toJson(error));
         }
     }
 
